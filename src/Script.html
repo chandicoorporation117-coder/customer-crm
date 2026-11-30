@@ -1,0 +1,368 @@
+<script>
+(function () {
+  'use strict';
+  var S = { data: null, view: 'home', customerId: null, query: '', tag: '', profile: null, stack: [] };
+  var $ = function (id) { return document.getElementById(id); };
+  var view = $('view');
+
+  // ------------------------------------------------------------ helpers
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ms(name) { return '<span class="ms" aria-hidden="true">' + name + '</span>'; }
+  function money(n) {
+    var cur = S.data ? S.data.settings.currency : '';
+    var v = Math.round(Number(n) || 0);
+    return (cur ? cur + ' ' : '') + String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function initials(name) {
+    var p = String(name || '?').trim().split(/\s+/);
+    return esc(((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase());
+  }
+  function tags(s) {
+    var seen = {}, out = [];
+    String(s || '').split(/[,;]+/).forEach(function (t) { t = t.trim(); if (t && !seen[t.toLowerCase()]) { seen[t.toLowerCase()] = 1; out.push(t); } });
+    return out;
+  }
+  function tagHtml(s) {
+    return tags(s).map(function (t) { return '<span class="tag' + (t.toLowerCase() === 'vip' ? ' vip' : '') + '">' + esc(t) + '</span>'; }).join('');
+  }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function fmtDateTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
+      d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
+  function ago(iso) {
+    if (!iso) return 'never';
+    var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 30) return days + ' days ago';
+    var m = Math.floor(days / 30);
+    return m === 1 ? '1 month ago' : m + ' months ago';
+  }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 2800);
+  }
+  function call(fn, args, ok, fail) {
+    var runner = google.script.run
+      .withSuccessHandler(ok)
+      .withFailureHandler(function (e) {
+        var msg = (e && e.message) ? e.message : String(e);
+        if (fail) fail(msg); else showError(msg);
+      });
+    runner[fn].apply(runner, args || []);
+  }
+  function showError(msg) {
+    view.innerHTML = '<div class="error">' + esc(msg) + '</div>' +
+      '<button class="btn block" id="retry">' + ms('refresh') + 'Try again</button>';
+    $('retry').onclick = load;
+  }
+  function setBar(name, sub, back) {
+    $('barName').textContent = name; $('barSub').textContent = sub || ''; $('backBtn').hidden = !back;
+  }
+  function setTab(tab) {
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === tab); });
+  }
+  function closeSheet() { $('sheet').hidden = true; $('sheetBackdrop').hidden = true; $('sheet').innerHTML = ''; }
+  function openSheet(html) {
+    $('sheet').innerHTML = html; $('sheet').hidden = false; $('sheetBackdrop').hidden = false;
+    var f = $('sheet').querySelector('input,textarea,select'); if (f) setTimeout(function () { f.focus(); }, 50);
+  }
+  $('sheetBackdrop').onclick = closeSheet;
+
+  // ------------------------------------------------------------ navigation
+  function go(v, opts, noPush) {
+    if (!noPush && S.view) S.stack.push({ view: S.view, customerId: S.customerId });
+    S.view = v; if (opts && opts.id !== undefined) S.customerId = opts.id;
+    closeSheet(); render(); window.scrollTo(0, 0);
+  }
+  function back() {
+    var p = S.stack.pop();
+    if (!p) { go('home', null, true); return; }
+    S.view = p.view; S.customerId = p.customerId; closeSheet(); render(); window.scrollTo(0, 0);
+  }
+  $('backBtn').onclick = back;
+  $('refreshBtn').onclick = function () { load(true); };
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.onclick = function () {
+      var t = b.getAttribute('data-tab'); S.stack = [];
+      if (t === 'new') go('form', { id: null }, true); else go(t, null, true);
+    };
+  });
+
+  function render() {
+    if (!S.data) return;
+    if (S.view === 'home') renderHome();
+    else if (S.view === 'customers') renderCustomers();
+    else if (S.view === 'profile') renderProfile();
+    else if (S.view === 'form') renderForm();
+  }
+
+  function load(keepView) {
+    if (!keepView) view.innerHTML = '<div class="loading"><div class="spin"></div><p>Loading your customers…</p></div>';
+    call('apiBootstrap', [], function (d) {
+      S.data = d;
+      if (S.view === 'profile' && S.customerId) { S.profile = null; }
+      render();
+      if (keepView) toast('Up to date');
+    });
+  }
+
+  // ------------------------------------------------------------ home
+  function renderHome() {
+    var d = S.data, st = d.stats;
+    setBar(d.settings.businessName, 'Customer CRM', false); setTab('home');
+    var tagsHtml = st.topTags.length ? st.topTags.map(function (t) {
+      return '<button class="chip" data-tag="' + esc(t.tag) + '">' + esc(t.tag) + '<span class="n">' + t.count + '</span></button>';
+    }).join('') : '<span class="hint">Tags you add to customers show up here.</span>';
+    var recent = d.recent.length ? d.recent.map(function (a) {
+      return '<button class="row" data-id="' + esc(a.customerId) + '"><div class="avatar">' + initials(a.customerName) + '</div>' +
+        '<div class="row-main"><div class="row-title">' + esc(a.customerName) + '</div><div class="row-sub">' + esc(a.type) +
+        (a.note ? ' · ' + esc(a.note) : '') + '</div></div><div class="row-end">' + (a.type === 'Purchase' ? '<b>' + money(a.amount) + '</b>' : '') +
+        esc(ago(a.date)) + '</div></button>';
+    }).join('') : '<div class="empty">No activity yet. Open a customer and log a visit or purchase.</div>';
+
+    view.innerHTML =
+      '<div class="stats">' +
+        stat('Customers', st.total) + stat('New this month', st.newThisMonth) +
+        stat('Active last 30 days', st.active30) + stat('Sales this month', money(st.salesThisMonth), true) +
+      '</div>' +
+      '<h3>Top tags</h3><div class="chips">' + tagsHtml + '</div>' +
+      '<h3>Recent activity</h3><div class="card list">' + recent + '</div>' +
+      '<div style="margin-top:16px"><button class="btn primary block" id="addBtn">' + ms('person_add') + 'Add a customer</button></div>';
+
+    view.querySelectorAll('[data-tag]').forEach(function (b) {
+      b.onclick = function () { S.tag = b.getAttribute('data-tag'); S.query = ''; go('customers'); };
+    });
+    view.querySelectorAll('.row[data-id]').forEach(function (r) { r.onclick = function () { openProfile(r.getAttribute('data-id')); }; });
+    $('addBtn').onclick = function () { go('form', { id: null }); };
+  }
+  function stat(k, v, dark) {
+    return '<div class="card stat' + (dark ? ' dark' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>';
+  }
+
+  // ------------------------------------------------------------ customers
+  function matches(c, q, tag) {
+    if (tag && tags(c.tags).map(function (x) { return x.toLowerCase(); }).indexOf(tag.toLowerCase()) < 0) return false;
+    q = q.toLowerCase().trim(); if (!q) return true;
+    if ([c.name, c.area, c.tags, c.email, c.source, c.notes].join(' ').toLowerCase().indexOf(q) >= 0) return true;
+    var qd = q.replace(/\D/g, '');
+    if (qd.length >= 4) {
+      var p = String(c.phone).replace(/\D/g, '') + ' ' + String(c.whatsapp).replace(/\D/g, '');
+      var local = qd.charAt(0) === '0' ? qd.slice(1) : qd;
+      return p.indexOf(qd) >= 0 || p.indexOf(local) >= 0;
+    }
+    return false;
+  }
+  function renderCustomers() {
+    var d = S.data;
+    setBar('Customers', d.customers.length + ' total', S.stack.length > 0); setTab('customers');
+    var allTags = {}; d.customers.forEach(function (c) { tags(c.tags).forEach(function (t) { allTags[t] = (allTags[t] || 0) + 1; }); });
+    var chipList = Object.keys(allTags).sort(function (a, b) { return allTags[b] - allTags[a] || a.localeCompare(b); });
+    view.innerHTML =
+      '<div class="search"><div class="search-box">' + ms('search') +
+        '<input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Search name, phone or area" value="' + esc(S.query) + '" aria-label="Search customers">' +
+        '<button class="icon-btn" id="clearQ" aria-label="Clear search" style="width:36px;height:36px;color:var(--muted)">' + ms('close') + '</button></div>' +
+        '<div class="chips"><button class="chip' + (S.tag ? '' : ' on') + '" data-tag="">All</button>' +
+        chipList.map(function (t) { return '<button class="chip' + (S.tag.toLowerCase() === t.toLowerCase() ? ' on' : '') + '" data-tag="' + esc(t) + '">' + esc(t) + '<span class="n">' + allTags[t] + '</span></button>'; }).join('') +
+      '</div></div><div id="results"></div>';
+    var q = $('q');
+    q.oninput = function () { S.query = q.value; drawResults(); };
+    $('clearQ').onclick = function () { S.query = ''; q.value = ''; drawResults(); q.focus(); };
+    view.querySelectorAll('[data-tag]').forEach(function (b) {
+      b.onclick = function () { S.tag = b.getAttribute('data-tag'); renderCustomers(); };
+    });
+    drawResults();
+  }
+  function drawResults() {
+    var list = S.data.customers.filter(function (c) { return matches(c, S.query, S.tag); })
+      .sort(function (a, b) { return (b.lastContact || '').localeCompare(a.lastContact || ''); });
+    var html = '<p class="count">' + list.length + (list.length === 1 ? ' customer' : ' customers') + '</p>';
+    if (!list.length) {
+      html += '<div class="card empty">No customers match. <br><br><button class="btn primary" id="addFromSearch">' + ms('person_add') + 'Add a customer</button></div>';
+    } else {
+      html += '<div class="card list">' + list.map(function (c) {
+        return '<button class="row" data-id="' + esc(c.id) + '"><div class="avatar">' + initials(c.name) + '</div>' +
+          '<div class="row-main"><div class="row-title">' + esc(c.name) + '</div><div class="row-sub">' + esc(c.area || c.phone) +
+          ' · ' + esc(ago(c.lastContact)) + '</div><div>' + tagHtml(c.tags) + '</div></div>' +
+          '<div class="row-end"><b>' + money(c.totalSpent) + '</b>' + c.visits + (c.visits === 1 ? ' visit' : ' visits') + '</div></button>';
+      }).join('') + '</div>';
+    }
+    $('results').innerHTML = html;
+    $('results').querySelectorAll('.row[data-id]').forEach(function (r) { r.onclick = function () { openProfile(r.getAttribute('data-id')); }; });
+    var add = $('addFromSearch'); if (add) add.onclick = function () { go('form', { id: null, prefill: S.query }); };
+  }
+
+  // ------------------------------------------------------------ profile
+  function openProfile(id) { S.profile = null; go('profile', { id: id }); }
+  function renderProfile() {
+    setTab('customers');
+    var cached = S.data.customers.filter(function (c) { return c.id === S.customerId; })[0];
+    setBar(cached ? cached.name : 'Customer', cached ? cached.id : '', true);
+    if (!S.profile || S.profile.customer.id !== S.customerId) {
+      view.innerHTML = '<div class="loading"><div class="spin"></div><p>Opening customer…</p></div>';
+      call('apiCustomer', [S.customerId], function (p) { S.profile = p; drawProfile(); });
+    } else drawProfile();
+  }
+  function drawProfile() {
+    var p = S.profile, c = p.customer;
+    setBar(c.name, c.id + (c.area ? ' · ' + c.area : ''), true);
+    var tel = c.phone ? '<a class="btn" href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, '')) + '" target="_blank" rel="noopener">' + ms('call') + 'Call</a>' : '';
+    var waOk = !!c.waNumber;
+    var waHtml = waOk ? p.waMessages.map(function (m, i) {
+      return '<a class="card wa-item" href="' + esc(m.link) + '" target="_blank" rel="noopener" data-wa="' + i + '">' + ms('chat') +
+        '<div style="min-width:0"><div class="t">' + esc(m.name) + '</div><div class="p">' + esc(m.text || 'Opens a chat with no text') + '</div></div></a>';
+    }).join('') : '<div class="card empty">Add a phone or WhatsApp number to send messages.</div>';
+    var timeline = p.activity.length ? p.activity.map(function (a) {
+      var icon = { Purchase: 'shopping_bag', Visit: 'storefront', Call: 'call', Note: 'sticky_note_2', WhatsApp: 'chat' }[a.type] || 'history';
+      return '<div class="ev"><div class="ico ' + esc(a.type.toLowerCase()) + '">' + ms(icon) + '</div><div style="min-width:0">' +
+        '<div class="what">' + esc(a.type) + '</div>' + (a.note ? '<div class="row-sub" style="white-space:normal">' + esc(a.note) + '</div>' : '') +
+        '<div class="when">' + esc(fmtDateTime(a.date)) + (a.by && a.by !== 'demo' ? ' · ' + esc(a.by) : '') + '</div></div>' +
+        (a.type === 'Purchase' ? '<div class="amt">' + money(a.amount) + '</div>' : '') + '</div>';
+    }).join('') : '<div class="empty">No history yet.</div>';
+
+    view.innerHTML =
+      '<div class="card"><div class="profile-head"><div class="avatar">' + initials(c.name) + '</div><div style="min-width:0">' +
+        '<div class="profile-name">' + esc(c.name) + '</div><div class="profile-meta">' + esc(c.phone) + (c.source ? ' · via ' + esc(c.source) : '') + '</div>' +
+        '<div>' + tagHtml(c.tags) + '</div></div></div>' +
+        '<div class="contact">' + tel + '<button class="btn" id="editBtn">' + ms('edit') + 'Edit</button></div>' +
+        '<div class="facts">' +
+          fact('Total spent', money(c.totalSpent)) + fact('Visits', c.visits) +
+          fact('Customer since', fmtDate(c.firstVisit)) + fact('Last contact', ago(c.lastContact)) +
+        '</div></div>' +
+      '<h3>Log</h3><div class="quick">' +
+        quick('Visit', 'storefront') + quick('Purchase', 'shopping_bag') + quick('Call', 'call') + quick('Note', 'sticky_note_2') +
+      '</div>' +
+      '<h3>WhatsApp</h3><div class="wa-list">' + waHtml + '</div>' +
+      (c.notes ? '<h3>Notes</h3><div class="card note-box">' + esc(c.notes) + '</div>' : '') +
+      '<h3>History</h3><div class="card timeline">' + timeline + '</div>';
+
+    $('editBtn').onclick = function () { go('form', { id: c.id }); };
+    view.querySelectorAll('[data-log]').forEach(function (b) { b.onclick = function () { logSheet(b.getAttribute('data-log')); }; });
+    view.querySelectorAll('[data-wa]').forEach(function (a) {
+      a.addEventListener('click', function () {
+        var m = p.waMessages[Number(a.getAttribute('data-wa'))];
+        // The link opens WhatsApp with the text ready; nothing is sent until the person presses Send there.
+        call('apiAddActivity', [{ customerId: c.id, type: 'WhatsApp', note: 'Opened: ' + m.name }], function (np) {
+          S.profile = np; updateCustomerCache(np.customer); drawProfile();
+        }, function () { /* logging is best-effort */ });
+      });
+    });
+  }
+  function fact(k, v) { return '<div class="fact"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>'; }
+  function quick(type, icon) { return '<button class="btn" data-log="' + type + '">' + ms(icon) + esc(type) + '</button>'; }
+
+  function logSheet(type) {
+    var c = S.profile.customer;
+    var body = type === 'Purchase'
+      ? '<div class="field"><label for="amt">Amount (' + esc(S.data.settings.currency) + ') <span class="req">*</span></label><input id="amt" type="number" inputmode="decimal" min="1" step="any" placeholder="e.g. 2500"></div>' +
+        '<div class="field"><label for="nt">What did they buy? (optional)</label><input id="nt" type="text" maxlength="200"></div>'
+      : '<div class="field"><label for="nt">' + (type === 'Note' ? 'Note <span class="req">*</span>' : 'Note (optional)') + '</label><textarea id="nt" maxlength="1000"></textarea></div>';
+    openSheet('<h2>' + esc(type) + ' · ' + esc(c.name) + '</h2><div id="logErr"></div>' + body +
+      '<div class="form-actions"><button class="btn" id="cancelLog">Cancel</button><button class="btn primary" id="saveLog">' + ms('check') + 'Save</button></div>');
+    $('cancelLog').onclick = closeSheet;
+    $('saveLog').onclick = function () {
+      var btn = $('saveLog'); btn.disabled = true;
+      var entry = { customerId: c.id, type: type, note: ($('nt') || {}).value || '', amount: ($('amt') || {}).value || '' };
+      call('apiAddActivity', [entry], function (np) {
+        S.profile = np; updateCustomerCache(np.customer); closeSheet(); drawProfile();
+        toast(type === 'Purchase' ? 'Purchase of ' + money(entry.amount) + ' saved' : type + ' saved');
+        load(true);
+      }, function (msg) { btn.disabled = false; $('logErr').innerHTML = '<div class="error">' + esc(msg) + '</div>'; });
+    };
+  }
+  function updateCustomerCache(c) {
+    var list = S.data.customers, i;
+    for (i = 0; i < list.length; i++) if (list[i].id === c.id) { list[i] = c; return; }
+    list.push(c);
+  }
+
+  // ------------------------------------------------------------ add / edit
+  function renderForm() {
+    var editing = !!S.customerId;
+    var c = editing ? (S.data.customers.filter(function (x) { return x.id === S.customerId; })[0] || {}) : {};
+    var prefill = !editing && S.query ? S.query : '';
+    setBar(editing ? 'Edit customer' : 'New customer', editing ? c.name : 'Name and phone are required', editing || S.stack.length > 0);
+    setTab(editing ? 'customers' : 'new');
+    var st = S.data.settings;
+    var srcOpts = ['<option value="">Choose…</option>'].concat(st.sources.map(function (s) {
+      return '<option' + (s === c.source ? ' selected' : '') + '>' + esc(s) + '</option>';
+    }));
+    if (c.source && st.sources.indexOf(c.source) < 0) srcOpts.push('<option selected>' + esc(c.source) + '</option>');
+    var sameWa = !c.whatsapp || c.whatsapp === c.phone;
+    view.innerHTML =
+      '<form id="cf" novalidate><div id="formMsg"></div>' +
+      field('Name', 'name', 'text', c.name || (/\d/.test(prefill) ? '' : prefill), true, 'autocomplete="off" maxlength="80"') +
+      field('Phone', 'phone', 'tel', c.phone || (/\d/.test(prefill) ? prefill : ''), true, 'inputmode="tel" placeholder="0324-0258090"') +
+      '<label class="check"><input type="checkbox" id="sameWa"' + (sameWa ? ' checked' : '') + '> WhatsApp is on this number</label>' +
+      '<div id="waWrap"' + (sameWa ? ' hidden' : '') + ' style="margin-top:12px">' + field('WhatsApp number', 'whatsapp', 'tel', sameWa ? '' : c.whatsapp, false, 'inputmode="tel"') + '</div>' +
+      '<div style="height:14px"></div>' +
+      field('Area', 'area', 'text', c.area, false, 'placeholder="e.g. Johar Town" maxlength="80"') +
+      '<div class="field"><label for="f_tags">Tags</label><input id="f_tags" name="tags" type="text" value="' + esc(c.tags || '') + '" placeholder="e.g. VIP, Regular">' +
+        '<div class="chips" style="margin-top:8px">' + st.tags.map(function (t) { return '<button type="button" class="chip" data-addtag="' + esc(t) + '">+ ' + esc(t) + '</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label for="f_source">How did they find you?</label><select id="f_source" name="source">' + srcOpts.join('') + '</select></div>' +
+      field('Email', 'email', 'email', c.email, false, 'inputmode="email" autocomplete="off"') +
+      '<div class="field"><label for="f_notes">Notes</label><textarea id="f_notes" name="notes" maxlength="2000">' + esc(c.notes || '') + '</textarea></div>' +
+      '<div class="form-actions">' + (editing ? '<button type="button" class="btn" id="cancelEdit">Cancel</button>' : '') +
+      '<button type="submit" class="btn primary" id="saveBtn">' + ms('check') + (editing ? 'Save changes' : 'Add customer') + '</button></div></form>';
+
+    $('sameWa').onchange = function () { $('waWrap').hidden = this.checked; };
+    view.querySelectorAll('[data-addtag]').forEach(function (b) {
+      b.onclick = function () {
+        var t = b.getAttribute('data-addtag'), cur = tags($('f_tags').value);
+        if (cur.map(function (x) { return x.toLowerCase(); }).indexOf(t.toLowerCase()) < 0) cur.push(t);
+        $('f_tags').value = cur.join(', ');
+      };
+    });
+    if ($('cancelEdit')) $('cancelEdit').onclick = back;
+    $('cf').onsubmit = function (e) { e.preventDefault(); save(false); };
+
+    function save(allowDuplicate) {
+      var f = $('cf');
+      var input = {
+        id: editing ? c.id : '', name: f.name.value.trim(), phone: f.phone.value.trim(),
+        whatsapp: $('sameWa').checked ? '' : f.whatsapp.value.trim(), area: f.area.value.trim(), tags: f.tags.value,
+        source: f.source.value, email: f.email.value.trim(), notes: f.notes.value, allowDuplicate: allowDuplicate
+      };
+      if (!input.name) return formError('Name is required.');
+      if (!input.phone) return formError('Phone is required.');
+      var btn = $('saveBtn'); btn.disabled = true;
+      call('apiSaveCustomer', [input], function (p) {
+        updateCustomerCache(p.customer); S.profile = p; S.query = '';
+        toast(editing ? 'Changes saved' : p.customer.name + ' added');
+        S.stack = editing ? S.stack : [{ view: 'customers' }];
+        S.view = 'profile'; S.customerId = p.customer.id; render(); window.scrollTo(0, 0);
+        load(true);
+      }, function (msg) {
+        btn.disabled = false;
+        var m = /^DUPLICATE:([^:]*):(.*)$/.exec(msg);
+        if (m) {
+          $('formMsg').innerHTML = '<div class="warn"><b>' + esc(m[2]) + '</b> (' + esc(m[1]) + ') already has this phone number.' +
+            '<div class="btns"><button type="button" class="btn" id="openDup">Open ' + esc(m[2]) + '</button>' +
+            '<button type="button" class="btn" id="saveAnyway">Save anyway</button></div></div>';
+          $('openDup').onclick = function () { openProfile(m[1]); };
+          $('saveAnyway').onclick = function () { save(true); };
+          window.scrollTo(0, 0);
+        } else formError(msg);
+      });
+    }
+  }
+  function formError(msg) { $('formMsg').innerHTML = '<div class="error">' + esc(msg) + '</div>'; window.scrollTo(0, 0); }
+  function field(label, name, type, val, req, extra) {
+    return '<div class="field"><label for="f_' + name + '">' + esc(label) + (req ? ' <span class="req">*</span>' : '') + '</label>' +
+      '<input id="f_' + name + '" name="' + name + '" type="' + type + '" value="' + esc(val || '') + '"' + (req ? ' required' : '') + ' ' + (extra || '') + '></div>';
+  }
+
+  load();
+})();
+</script>
