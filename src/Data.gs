@@ -192,7 +192,10 @@ function apiAddActivity(input) {
     var put = function (k, v) { if (at.index[k] >= 0) rowVals[at.index[k]] = v; };
     put('date', now); put('customerId', String(c.id)); put('customerName', String(c.name));
     put('type', input.type); put('amount', amount); put('note', safeText_(input.note).slice(0, 1000)); put('by', userEmail_());
-    at.sheet.appendRow(rowVals);
+    var newRow = at.sheet.getLastRow() + 1;
+    at.sheet.getRange(newRow, 1, 1, rowVals.length).setValues([rowVals]);
+    if (at.index.date >= 0) at.sheet.getRange(newRow, at.index.date + 1).setNumberFormat('dd mmm yyyy, h:mm am/pm');
+    if (at.index.amount >= 0) at.sheet.getRange(newRow, at.index.amount + 1).setNumberFormat('#,##0');
 
     var upd = { lastContact: now };
     if (input.type === 'Purchase') { upd.totalSpent = (Number(c.totalSpent) || 0) + amount; upd.visits = (Number(c.visits) || 0) + 1; }

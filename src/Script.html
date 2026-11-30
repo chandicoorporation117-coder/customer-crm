@@ -93,7 +93,10 @@
     S.view = p.view; S.customerId = p.customerId; closeSheet(); render(); window.scrollTo(0, 0);
   }
   $('backBtn').onclick = back;
-  $('refreshBtn').onclick = function () { load(true); };
+  $('refreshBtn').onclick = function () {
+    if (S.view === 'profile') { S.profile = null; render(); }
+    load(true);
+  };
   document.querySelectorAll('.tab').forEach(function (b) {
     b.onclick = function () {
       var t = b.getAttribute('data-tab'); S.stack = [];
@@ -113,9 +116,8 @@
     if (!keepView) view.innerHTML = '<div class="loading"><div class="spin"></div><p>Loading your customers…</p></div>';
     call('apiBootstrap', [], function (d) {
       S.data = d;
-      if (S.view === 'profile' && S.customerId) { S.profile = null; }
-      render();
-      if (keepView) toast('Up to date');
+      // A profile or form on screen already has fresh data; only redraw the other screens.
+      if (!keepView || (S.view !== 'profile' && S.view !== 'form')) render();
     });
   }
 
