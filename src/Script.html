@@ -367,6 +367,12 @@
       '<input id="f_' + name + '" name="' + name + '" type="' + type + '" value="' + esc(val || '') + '"' + (req ? ' required' : '') + ' ' + (extra || '') + '></div>';
   }
 
+  // When the app is opened from a page on our own domain, tell that page it loaded,
+  // so it can hide its loading screen. Nothing private is sent.
+  ['https://chandisystems.com', 'https://crm.chandisystems.com'].forEach(function (origin) {
+    try { window.top.postMessage({ crm: 'loaded' }, origin); } catch (e) { /* not embedded */ }
+  });
+
   load();
 })();
 </script>
