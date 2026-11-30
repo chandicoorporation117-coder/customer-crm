@@ -26,7 +26,7 @@ var CRM = {
   ],
 
   MESSAGES: [
-    ['Thank you', 'Assalam o Alaikum {{First Name}}! Thank you for visiting {{Business Name}}. It was great to see you. 😊'],
+    ['Thank you', 'Assalam o Alaikum {{First Name}}! Thank you for visiting {{Business Name}}. It was great to see you.'],
     ['New offer', 'Hi {{First Name}}, {{Business Name}} has a new offer this week. Reply here and we will share the details!'],
     ['We miss you', 'Assalam o Alaikum {{First Name}}, we haven\'t seen you at {{Business Name}} for a while. Come by soon, we\'d love to serve you again.'],
     ['Payment reminder', 'Dear {{Name}}, this is a gentle reminder from {{Business Name}} about your pending payment. Please let us know if you have any questions.'],
