@@ -9,7 +9,7 @@ function doGet() {
   return t.evaluate()
     .setTitle(name)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 /** Lets App.html pull in Styles.html and Script.html. */

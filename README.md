@@ -47,6 +47,7 @@ To let staff use it, share the Sheet with their Google account as **Editor**. An
 - **Sample data** uses made-up names and phone numbers in the unused 0399 range, so test messages can't reach a real person.
 - **Editing in the Sheet** is fine. After changing the Activity sheet by hand, use **📇 CRM → 🔄 Rebuild totals from Activity**.
 - **Emoji in messages:** WhatsApp's link page sometimes shows emoji as a box (�). The starter messages have none; if you add emoji, test one message on your phone first.
+- **Google's grey banner** ("This application was created by a Google Apps Script user") is added by Google and can't be removed from inside the app. The app allows itself to be opened inside another web page, so you can load it from a page on your own domain, where Google doesn't show the banner. Sign-in still applies: only people you've shared the Sheet with can use it. Some browsers (notably iPhone Safari) block the Google sign-in inside another page; give those users the direct link.
 - Formulas can't be typed in through the app: text that starts with `=`, `+`, `-` or `@` is saved as plain text.
 - Google Sheets comfortably handles a few thousand customers. For much more, ask us about a database version.
 
