@@ -58,6 +58,7 @@
       .withSuccessHandler(ok)
       .withFailureHandler(function (e) {
         var msg = (e && e.message) ? e.message : String(e);
+        msg = msg.replace(/^(Exception|Error):\s*/, '');   // Apps Script adds "Error: " in front of server messages
         if (fail) fail(msg); else showError(msg);
       });
     runner[fn].apply(runner, args || []);
@@ -345,7 +346,7 @@
         load(true);
       }, function (msg) {
         btn.disabled = false;
-        var m = /^DUPLICATE:([^:]*):(.*)$/.exec(msg);
+        var m = /DUPLICATE:([^:]*):(.*)$/.exec(msg);
         if (m) {
           $('formMsg').innerHTML = '<div class="warn"><b>' + esc(m[2]) + '</b> (' + esc(m[1]) + ') already has this phone number.' +
             '<div class="btns"><button type="button" class="btn" id="openDup">Open ' + esc(m[2]) + '</button>' +
