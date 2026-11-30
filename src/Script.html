@@ -96,6 +96,7 @@
   $('refreshBtn').onclick = function () {
     if (S.view === 'profile') { S.profile = null; render(); }
     load(true);
+    toast('Refreshing…');
   };
   document.querySelectorAll('.tab').forEach(function (b) {
     b.onclick = function () {
