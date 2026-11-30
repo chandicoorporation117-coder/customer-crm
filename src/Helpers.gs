@@ -22,11 +22,14 @@ function displayPhone_(intl) {
   return '+' + d;
 }
 
-/** wa.me link with the message already typed. The person still presses Send in WhatsApp. */
+/**
+ * WhatsApp link with the message already typed. The person still presses Send in WhatsApp.
+ * Uses api.whatsapp.com/send directly: the short wa.me link breaks emoji while redirecting.
+ */
 function waLink_(intl, text) {
   var d = String(intl || '').replace(/\D/g, '');
   if (!d) return '';
-  return 'https://wa.me/' + d + (text ? '?text=' + encodeURIComponent(text) : '');
+  return 'https://api.whatsapp.com/send?phone=' + d + (text ? '&text=' + encodeURIComponent(text) : '');
 }
 
 function normKey_(k) { return String(k).toLowerCase().replace(/\s+/g, ' ').trim(); }

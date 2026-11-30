@@ -49,11 +49,13 @@ test('fills name, first name and business, any case or spacing', () => {
 test('unknown tags stay visible so mistakes are easy to spot', () => {
   assert.strictEqual(g('fillMsg_')('Hi {{Nickname}}', { Name: 'A' }), 'Hi {{Nickname}}');
 });
-test('wa.me link encodes the text (Urdu, emoji, &)', () => {
+test('WhatsApp link encodes the text (Urdu, emoji, &) and keeps emoji intact', () => {
   const link = g('waLink_')('923990000001', 'Shukriya! 😊 & see you');
-  assert.strictEqual(link, 'https://wa.me/923990000001?text=' + encodeURIComponent('Shukriya! 😊 & see you'));
+  assert.strictEqual(link, 'https://api.whatsapp.com/send?phone=923990000001&text=' + encodeURIComponent('Shukriya! 😊 & see you'));
+  assert.ok(link.includes('%F0%9F%98%8A'), 'emoji must be encoded as UTF-8');
+  assert.strictEqual(decodeURIComponent(new URL(link).searchParams.get('text') === null ? '' : encodeURIComponent(new URL(link).searchParams.get('text'))), 'Shukriya! 😊 & see you');
   assert.strictEqual(g('waLink_')('', 'x'), '');
-  assert.strictEqual(g('waLink_')('923990000001', ''), 'https://wa.me/923990000001');
+  assert.strictEqual(g('waLink_')('923990000001', ''), 'https://api.whatsapp.com/send?phone=923990000001');
 });
 test('every starter template uses only known tags', () => {
   const v = g('messageValues_')({ name: 'Ali Raza' }, { businessName: 'Shop', currency: 'Rs' });

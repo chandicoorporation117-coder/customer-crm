@@ -114,7 +114,7 @@ function apiCustomer(id) {
   return { customer: client, activity: acts, waMessages: waMessagesFor_(client, settings) };
 }
 
-/** Each WhatsApp template filled in for this customer, with its wa.me link (empty link if no valid number). */
+/** Each WhatsApp template filled in for this customer, with its WhatsApp link (empty link if no valid number). */
 function waMessagesFor_(client, settings) {
   var vals = messageValues_(client, settings);
   var list = messages_().map(function (m) {
